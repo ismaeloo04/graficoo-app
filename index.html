@@ -2056,7 +2056,7 @@ async function widgetSheet(reset) {
    Same file layout as a KWGT export: a zip with preset.json + two preview images. Graficoo look: near-black card,
    red accent, white text, right-to-left. KWGT scales each preset to the widget's real size. ---------- */
 const KW_ZIP = 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js';
-const KC = { bg: '#FF141414', tile: '#FF222222', fg: '#FFFFFFFF', soft: '#FFD8D8DB', muted: '#FF9D9DA1', red: '#FFEE2E24', redSoft: '#FFFF7A71', clear: '#00000000' };
+const KC = { bg: '#FF141414', tile: '#FF222222', track: '#FF333336', fg: '#FFFFFFFF', soft: '#FFD8D8DB', muted: '#FF9D9DA1', red: '#FFEE2E24', redSoft: '#FFFF7A71', clear: '#00000000' };
 const kwF = (path) => `$wg(gv(gb), json, ".${path}")$`;
 const kw = {
   text(expr, size, color, o = {}) {
@@ -2114,6 +2114,35 @@ function kwWide(title, desc, go, label, big, list) {
 function kwTile(label, value, w, valueColor) {
   return kw.overlap([kw.rect(w, 200, KC.tile, 40, { title: 'Tile' }), kw.stack([kw.text(label, 32, KC.muted, { w: w - 44 }), kw.text(value, 58, valueColor || KC.fg, { w: w - 44, bold: true, lines: 1 })], 'VERTICAL_RIGHT', 6)], { title: label });
 }
+/** Progress bar: dark track, red fill from the right whose width follows a 0–100 figure. */
+function kwBar(w, h, pctPath) {
+  const fill = kw.rect(w, h, KC.red, h / 2, { title: 'Fill' });
+  fill.position_anchor = 'CENTERRIGHT';
+  fill.internal_toggles = { shape_width: 10 }; fill.internal_formulas = { shape_width: `$wg(gv(gb), json, ".${pctPath}") * ${w / 100}$` };
+  return kw.overlap([kw.rect(w, h, KC.track, h / 2, { title: 'Track' }), fill], { title: 'Progress' });
+}
+/** Stage bar: 7 segments (one per project stage), filled up to the project's stage; empty row = invisible. */
+function kwSegs(w, h, stagePath) {
+  const gap = 6, sw = (w - gap * 6) / 7, X = `wg(gv(gb), json, ".${stagePath}")`;
+  const segs = [];
+  for (let k = 1; k <= 7; k++) {
+    const r = kw.rect(sw, h, KC.track, h / 2, { title: 'Stage ' + k });
+    r.internal_toggles = { paint_color: 10 };
+    r.internal_formulas = { paint_color: `$if(${X} = 0, "${KC.clear}", ${X} >= ${k}, "${KC.red}", "${KC.track}")$` };
+    segs.push(r);
+  }
+  return kw.stack(segs.reverse(), 'HORIZONTAL_CENTER', gap, { title: 'Stages' });   // stage 1 on the right
+}
+const lateColor = (n) => `$if(wg(gv(gb), json, ".deadlines.r${n}x") = 1, "${KC.redSoft}", "${KC.soft}")$`;
+function kwRowSmall(n) {
+  return kw.stack([kw.text(kwF('deadlines.r' + n + 't'), 28, KC.soft, { w: W_IN, lines: 1, colorF: lateColor(n), title: 'Row ' + n }), kwSegs(W_IN, 9, 'deadlines.r' + n + 's')], 'VERTICAL_RIGHT', 7, { title: 'Delivery ' + n });
+}
+function kwRowLarge(n) {
+  return kw.stack([
+    kw.stack([kw.text(kwF('deadlines.r' + n + 'g'), 30, KC.fg, { w: 150, lines: 1, align: 'LEFT', bold: true }), kw.text(kwF('deadlines.r' + n + 'l'), 33, KC.soft, { w: 720, lines: 1, colorF: lateColor(n) })], 'HORIZONTAL_CENTER', 10),
+    kwSegs(880, 11, 'deadlines.r' + n + 's'),
+  ], 'VERTICAL_RIGHT', 8, { title: 'Delivery ' + n });
+}
 const LATE_COLOR = `$if(wg(gv(gb), json, ".deadlines.late") > 0, "${KC.redSoft}", "${KC.muted}")$`;
 const W_IN = 428;
 function kwDefs() {
@@ -2125,12 +2154,14 @@ function kwDefs() {
       kw.text('عروض مستنية رد · ' + kwF('open.quotes'), 30, KC.muted, { w: W_IN, lines: 1, title: 'Quotes' }),
     ]),
     kwSmall('Graficoo · محتاج تحصيل', 'الفلوس اللي محتاجة تتحصّل', 'projects', 'محتاج تحصيل', [
-      kw.text(kwF('collect.total'), 88, KC.redSoft, { w: W_IN, bold: true, lines: 1, title: 'Total' }),
-      kw.text(kwF('collect.small'), 29, KC.soft, { w: W_IN, lines: 4, title: 'Projects' }),
+      kw.text(kwF('collect.total'), 84, KC.redSoft, { w: W_IN, bold: true, lines: 1, title: 'Total' }),
+      kwBar(W_IN, 14, 'collect.pct'),
+      kw.text(kwF('collect.bar'), 24, KC.muted, { w: W_IN, lines: 1, title: 'Collected so far' }),
+      kw.text(kwF('collect.small'), 28, KC.soft, { w: W_IN, lines: 3, title: 'Projects' }),
     ]),
     kwSmall('Graficoo · ديدلاينز', 'أقرب التسليمات والمتأخر', 'projects', 'ديدلاينز', [
-      kw.text(kwF('deadlines.late') + ' متأخر', 50, KC.muted, { w: W_IN, bold: true, lines: 1, colorF: LATE_COLOR, title: 'Late' }),
-      kw.text(kwF('deadlines.small'), 29, KC.soft, { w: W_IN, lines: 5, title: 'Deliveries' }),
+      kw.text(kwF('deadlines.late') + ' متأخر', 44, KC.muted, { w: W_IN, bold: true, lines: 1, colorF: LATE_COLOR, title: 'Late' }),
+      kwRowSmall(1), kwRowSmall(2), kwRowSmall(3), kwRowSmall(4),
     ]),
     kwSmall('Graficoo · النهارده', 'المطلوب منك النهارده', '', 'النهارده', [
       kw.text(kwF('today.n'), 130, KC.fg, { w: W_IN, bold: true, lines: 1, title: 'Count' }),
@@ -2140,10 +2171,12 @@ function kwDefs() {
       body: kw.stack([
         kw.stack([kw.text('جرافيكوو · ' + kwF('title'), 42, KC.fg, { bold: true, lines: 1 }), kw.rect(20, 20, KC.red, 0, { circle: true })], 'HORIZONTAL_CENTER', 12, { title: 'Header' }),
         kw.stack([kwTile('للموردين', kwF('suppliers.total'), 280), kwTile('تحصيل', kwF('collect.total'), 280, KC.redSoft), kwTile('مفتوح', kwF('open.n'), 280)], 'HORIZONTAL_CENTER', 20, { title: 'Tiles' }),
+        kwBar(880, 12, 'collect.pct'),
+        kw.text(kwF('collect.bar'), 26, KC.muted, { w: 880, lines: 1, title: 'Collected so far' }),
         kw.text('أقرب التسليمات', 32, KC.muted, { w: 880, title: 'Deliveries label' }),
-        kw.text(kwF('deadlines.text'), 36, KC.soft, { w: 880, lines: 5, title: 'Deliveries' }),
+        kwRowLarge(1), kwRowLarge(2), kwRowLarge(3), kwRowLarge(4),
         kw.text('النهارده', 32, KC.muted, { w: 880, title: 'Today label' }),
-        kw.text(kwF('today.text'), 34, KC.soft, { w: 880, lines: 2, title: 'Today' }),
+        kw.text(kwF('today.text'), 32, KC.soft, { w: 880, lines: 1, title: 'Today' }),
         kw.text('آخر تحديث ' + kwF('updated'), 26, KC.muted, { w: 880, lines: 1, title: 'Updated' }),
       ], 'VERTICAL_RIGHT', 16, { anchor: 'TOP', y: 46, title: 'Content' }) },
     kwSmall('Graficoo · المحافظ', 'رصيد كل محفظة', 'money', 'المحافظ', [
