@@ -1661,6 +1661,49 @@ async function vendorsEditSave() {
   vEdit = null; projectSheet(p.id); render(); toast(TR('الموردين اتحفظوا.'));
 }
 /** Money view card (owner): what each main supplier is owed. */
+/** Day count in words: يوم / يومين / 5 أيام / 14 يوم. */
+function daysWord(n) {
+  n = Math.abs(n);
+  if (LANG === 'en') return n + (n === 1 ? ' day' : ' days');
+  return n === 1 ? 'يوم' : n === 2 ? 'يومين' : n <= 10 ? n + ' أيام' : n + ' يوم';
+}
+/** When the project was handed over: the day it moved to «تم التسليم» in its history, else its delivery date. */
+function deliveredOn(p) {
+  const hit = (p.log || []).filter((l) => /تم التسليم|اتسلم|Delivered/.test(l.t || '')).pop();
+  return String((hit && hit.at) || p.delivery || p.date || '').slice(0, 10);
+}
+/** Money still with clients, from delivered work and open projects, each with where it stands. */
+function clientMoneyRows() {
+  return state.projects.filter((p) => p.stage !== '1 - Quotation' && p.stage !== 'Cancelled' && num(p.due) && p.due > 0.5).map((p) => {
+    const done = p.stage === '7 - Delivered';
+    let lvl, st, days, key;
+    if (done) {
+      const on = deliveredOn(p); days = on ? daysBetween(on, TODAY) : 0;
+      lvl = days > 7 ? 'bad' : 'warn'; key = 0;
+      st = days <= 0 ? TR('اتسلم النهارده ومتحصّلش') : `${TR('اتسلم من')} ${daysWord(days)} ${TR('ومتحصّلش')} · ${shortDate(on)}`;
+    } else if (!p.delivery) {
+      lvl = 'info'; key = 3; days = 0; st = TR('مشروع مفتوح · مفيش معاد تسليم');
+    } else {
+      days = daysBetween(TODAY, p.delivery);
+      if (days < 0) { lvl = 'bad'; key = 1; st = `${TR('معاد التسليم كان')} ${shortDate(p.delivery)} · ${TR('عدّى')} ${daysWord(days)} ${TR('ولسه متسلمش')}`; }
+      else { lvl = 'info'; key = 2; st = `${TR('يتحصّل مع التسليم')} · ${shortDate(p.delivery)} (${days === 0 ? TR('النهارده') : days === 1 ? TR('بكرة') : TR('بعد') + ' ' + daysWord(days)})`; }
+    }
+    return { p, done, lvl, st, days, key };
+  }).sort((a, b) => a.key - b.key || (a.key === 2 ? a.days - b.days : b.days - a.days) || b.p.due - a.p.due);
+}
+function clientMoneyHTML() {
+  const rows = clientMoneyRows();
+  if (!rows.length) return `<div style="display:grid;gap:10px;margin-top:6px"><div class="sec-head"><h2>${TR('فلوس عند العملاء')}</h2></div><div class="list"><div class="li"><span class="sub">${TR('مفيش فلوس عند حد دلوقتي.')}</span></div></div></div>`;
+  const sum = (f) => rows.filter(f).reduce((a, r) => a + r.p.due, 0);
+  const done = sum((r) => r.done), open = sum((r) => !r.done), total = done + open;
+  const all = state.cmAll, shown = all ? rows : rows.slice(0, 6);
+  const color = { bad: 'var(--red-ink)', warn: 'var(--warn)', info: 'var(--muted)' };
+  const row = (r) => `<button class="li" data-proj="${r.p.id}"><span class="dot ${r.lvl}" style="width:9px;height:9px;border-radius:50%;flex:none;align-self:flex-start;margin-top:7px"></span><span class="grow" style="min-width:0"><div class="t" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis"><span class="num" style="font-weight:700">${r.p.id}</span> · ${esc(r.p.clientName)} · <span class="sub" style="font-weight:500">${esc(r.p.desc)}</span></div><div class="s" style="color:${color[r.lvl]};white-space:normal;overflow:visible">${r.st}</div></span><span class="v num" style="${r.done ? 'color:var(--red-ink)' : ''}">${money(r.p.due)}</span></button>`;
+  return `<div style="display:grid;gap:10px;margin-top:6px"><div class="sec-head"><h2>${TR('فلوس عند العملاء')} · <span class="num">${money(total)}</span></h2><span class="tag num">${rows.length}</span></div>
+  <div class="money3"><div><span>${TR('شغل اتسلّم')}</span><b class="num" style="color:var(--red-ink)">${money(done)}</b></div><div><span>${TR('مشاريع مفتوحة')}</span><b class="num">${money(open)}</b></div><div><span>${TR('متأخر')}</span><b class="num">${rows.filter((r) => r.lvl === 'bad').length}</b></div></div>
+  <div class="list cards">${shown.map(row).join('')}</div>
+  ${rows.length > 6 ? `<button class="link" data-act="cm-all">${all ? TR('اعرض أقل') : TR('اعرض الكل') + ' (' + rows.length + ')'}</button>` : ''}</div>`;
+}
 function vendorCardHTML() {
   const book = vBook();
   const main = [...new Set(supList().map(supAlias))];
@@ -2268,6 +2311,7 @@ function viewMoney() {
   ${wb.length ? `<div class="wallets"><div class="wallet total"><span>${TR("الرصيد في كل المحافظ")}</span><b class="num">${sm(wb.reduce((a, w) => a + w.bal, 0))}</b></div>${wb.map((w) => { const c = chk[w.name]; const d = c ? c.actual - w.bal : 0; return `<div class="wallet"><span>${esc(w.name)}</span><b class="num" style="${w.bal < 0 ? 'color:var(--red-ink)' : ''}">${sm(w.bal)}</b>${c ? `<small>${Math.abs(d) < 1 ? TR('✓ مطابق') : `<span style="color:var(--red-ink)">${TR("فرق")} ${sm(d)}</span>`}${c.at ? ' · ' + shortDate(c.at) : ''}</small>` : ''}</div>`; }).join('')}</div>
   <div class="btn-row"><button class="btn ghost small" data-act="wallet-check">${TR("طابق المحافظ")}</button><button class="btn ghost small" data-act="history">${TR("السنين")}</button></div>` : ''}
   ${excelLinksHTML()}
+  ${clientMoneyHTML()}
   ${!isStaff() ? vendorCardHTML() : ''}
   <div class="month-nav"><button class="btn ghost small" data-act="cash-month" data-d="-1" ${mon <= (isStaff() ? LIVE_FROM : '2024-01') ? 'disabled' : ''}>${TR("السابق")}</button><b class="grow" style="text-align:center">${arMonth(mon)}</b><button class="btn ghost small" data-act="cash-month" data-d="1" ${mon >= TODAY.slice(0, 7) ? 'disabled' : ''}>${TR("التالي")}</button></div>
   ${!isStaff() && !filtered ? dashHTML(mon) : ''}
@@ -3108,6 +3152,7 @@ document.addEventListener('click', async (e) => {
       case 've-del': vEdit.rows.splice(+ds.k, 1); return vendorsEditSheet(vEdit.id, true);
       case 've-save': return await vendorsEditSave();
       case 'vendor-open': return vendorSheet(ds.v);
+      case 'cm-all': state.cmAll = !state.cmAll; return render();
       case 'vendor-pay': return payVendorSheet(ds.v);
       case 'pay-sup': readPayForm(); payForm.sup = ds.v; payForm.manual = null; return drawPaySheet();
       case 'pay-wallet': readPayForm(); payForm.wallet = ds.w; return drawPaySheet();
