@@ -160,7 +160,7 @@ textarea.input { resize: vertical; line-height: 1.7; }
 .more .wide { grid-column: 1 / -1; }
 .internal { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding-top: 8px; border-top: 1px dashed var(--line); font-size: 12px; color: var(--muted); }
 .internal b { font-family: var(--f-ui); color: var(--ink); font-variant-numeric: tabular-nums; }
-.add-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.add-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .add-btn { border: 1.5px dashed var(--line); background: none; border-radius: var(--r-m); padding: 12px 6px; font-weight: 700; font-size: 13px; color: var(--red-ink); display: grid; gap: 6px; justify-items: center; }
 
 .totals { background: var(--bar); color: var(--bar-ink); border-radius: var(--r-m); padding: 16px; display: grid; gap: 8px; }
@@ -587,7 +587,8 @@ function makeEngine(D) {
     if (!num(total)) alert = { lvl: 'bad', t: _L('اكتب السعر') };
     else if (num(l.min) && total < l.min - 0.01) alert = { lvl: 'bad', t: _L('أقل من الحد الأدنى') };
     else if (l.kind === 'repeat' && !num(l.override)) alert = { lvl: 'warn', t: _L('سعر آخر مرة — راجعه') };
-    else if (num(margin) && num(cost) && margin < (ctype === 'Office' ? S.officeMinMargin : target(cost))) alert = { lvl: 'warn', t: _L('هامش منخفض') };
+    // an add-on is priced on purpose (at cost or the owner's own markup), so a low margin there is not a warning
+    else if (l.kind !== 'addon' && num(margin) && num(cost) && margin < (ctype === 'Office' ? S.officeMinMargin : target(cost))) alert = { lvl: 'warn', t: _L('هامش منخفض') };
     return { ok: true, fixed: true, it: { rule: l.kind === 'digital' ? 'Per-order' : 'Calc', unit: l.unit || '', cat: l.cat || '' }, q, extra: 0, extraBilled: 0, base: l.price, price: total, total, unitCost: cost, cost, profit, margin, min: num(l.min) ? l.min : null, maxCraft: null, alert };
   }
 
@@ -820,7 +821,7 @@ const STAGES = [
   ['5 - Printing / Production', TR('طباعة / تنفيذ')], ['6 - Ready for Delivery', TR('جاهز للتسليم')], ['7 - Delivered', TR('تم التسليم')],
 ];
 const SERVICE_AR = { 'Design Only': TR('تصميم فقط'), 'Offset Printing': TR('طباعة أوفست'), 'Digital Printing': TR('طباعة ديجيتال'), 'Cladding': TR('كلادينج'), 'Branding & Logo': TR('هوية ولوجو'), 'Social Media': TR('سوشيال ميديا'), 'Packaging': TR('تغليف'), 'In/Out Printing': TR('طباعة إن/أوت دور'), 'Other': TR('أخرى') };
-const CAT_SERVICE = { 'طباعة بالمتر': 'In/Out Printing', 'إضافات': 'In/Out Printing', 'يافطات بالتركيب': 'In/Out Printing', 'كروت أوفست': 'Offset Printing', 'دفاتر روشتات': 'Offset Printing', 'أختام': 'Other', 'كلادينج وحروف': 'Cladding', 'خدمات التصميم': 'Design Only', 'لوحات أكريليك': 'Other', 'شنط قماش': 'Packaging', 'ديجيتال': 'Digital Printing', 'شغل خاص': 'Other' };
+const CAT_SERVICE = { 'طباعة بالمتر': 'In/Out Printing', 'إضافات': 'In/Out Printing', 'يافطات بالتركيب': 'In/Out Printing', 'كروت أوفست': 'Offset Printing', 'دفاتر روشتات': 'Offset Printing', 'أختام': 'Other', 'كلادينج وحروف': 'Cladding', 'خدمات التصميم': 'Design Only', 'لوحات أكريليك': 'Other', 'شنط قماش': 'Packaging', 'ديجيتال': 'Digital Printing', 'شغل خاص': 'Other', 'تركيب': 'In/Out Printing' };
 const CITY_MARKET = { 'Samalut': 'Samalut', 'Minya': 'Minya & Gov.', 'Other Governorates': 'Minya & Gov.', 'Cairo / Alexandria': 'Cairo / Alex', 'International': 'International' };
 const CITY_AR = { 'Samalut': TR('سمالوط، المنيا'), 'Minya': TR('المنيا'), 'Other Governorates': TR('محافظات أخرى'), 'Cairo / Alexandria': TR('القاهرة / الإسكندرية'), 'International': TR('خارج مصر') };
 const CITY_EN = { 'Samalut': 'Samalut, Minya', 'Minya': 'Minya', 'Other Governorates': 'Egypt', 'Cairo / Alexandria': 'Cairo / Alexandria', 'International': 'Abroad' };
@@ -1198,6 +1199,7 @@ function viewQuote() {
     <button class="add-btn" data-act="pick-item">${ICON.list}${TR("صنف")}</button>
     <button class="add-btn" data-act="pick-package">${ICON.box}${TR("باقة")}</button>
     <button class="add-btn" data-act="open-calc">${ICON.calc}${TR("حاسبة")}</button>
+    <button class="add-btn" data-act="addon-new">${ICON.plus}${TR("إضافة")}</button>
   </div></section>
   ${d.quick ? '' : `<div class="field"><label for="qExtraPct">${TR("خصم إضافي يدوي")} %</label><input class="input num" id="qExtraPct" inputmode="decimal" value="${d.extraPct ? d.extraPct * 100 : ''}" placeholder="0"></div>`}
   </div><aside class="q-side">
@@ -1213,10 +1215,11 @@ function lineCard(l, i) {
   const r = E.line(l, state.draft.market, state.draft.ctype);
   const open = state.draft.open[i];
   if (l.fixed) {
-    const src = { digital: TR('حاسبة الديجيتال'), custom: TR('حاسبة الشغل الخاص'), repeat: TR('من أوردر قديم') }[l.kind];
+    const src = l.kind === 'addon' ? addonLabel(l) : { digital: TR('حاسبة الديجيتال'), custom: TR('حاسبة الشغل الخاص'), repeat: TR('من أوردر قديم') }[l.kind];
     return `<div class="line" data-line="${i}">
       <div class="line-head"><span class="n">${String(i + 1).padStart(2, '0')}</span><div class="name">${esc(l.desc)}<div class="meta">${src}</div></div>
         ${l.calc ? `<button class="icon-btn" data-act="edit-calc" data-i="${i}" title="${TR("عدّل في الحاسبة")}">${ICON.edit}</button>` : ''}
+        ${l.addon ? `<button class="icon-btn" data-act="edit-addon" data-i="${i}" title="${TR("عدّل الإضافة")}">${ICON.edit}</button>` : ''}
         <button class="icon-btn" data-act="del-line" data-i="${i}" title="${TR("امسح")}">${ICON.trash}</button></div>
       <div class="line-grid">
         <div class="field"><span class="lbl" style="font-size:11.5px">${TR("الكمية")}</span><div class="static">${esc(l.qtyText || '—')}</div></div>
@@ -1336,9 +1339,11 @@ function fillItems() {
   const list = exact.length || !whole ? exact : inCat.filter((i) => words.every((w) => hay(i).includes(w)));
   let lastCat = null;
   const head = (i) => { if (itemCat !== 'الكل' || i.cat === lastCat) return ''; lastCat = i.cat; return `<div class="sub" style="font-weight:700;padding:10px 4px 2px">${esc(i.cat)}</div>`; };
-  $('#itemList').innerHTML = list.map((i) => head(i) + (() => {
+  /*i18n-skip*/const addonHead = itemCat === 'إضافات' && !whole/*/i18n-skip*/
+    ? `<button class="li" data-act="addon-new" style="border:1.5px dashed var(--line)"><span style="color:var(--red-ink)">${ICON.plus}</span><span class="grow"><div class="t">${TR("تركيب أو إضافة بتكلفتها")}</div><div class="s" style="white-space:normal">${TR("اكتب تكلفتها عليك واختار المورد، وضيفها بتكلفتها أو بربح انت بتحدده")}</div></span></button>` : '';
+  $('#itemList').innerHTML = addonHead + list.map((i) => head(i) + (() => {
     const p = state.draft.ctype === 'Office' && num(i.office) ? i.office : i[m.col];
-    return `<button class="li" data-item="${esc(i.name)}"><span class="grow"><div class="t" style="white-space:normal">${esc(i.name)}</div><div class="s">${esc(i.cat)} · ${esc(unitPhrase(i.unit))}${showInternal() && num(i.eff) ? ` · ${TR("تكلفة")} ${money(i.eff)}` : ''}</div>${itemDetails(i, LANG === 'en')[0] ? `<div class="s" style="white-space:normal;margin-top:2px">${esc(itemDetails(i, LANG === 'en')[0])}</div>` : ''}</span><span class="v">${num(p) ? money(p) : TR('<span class="tag">غير متاح</span>')}</span></button>`;
+    return `<button class="li" ${isAddonItem(i) ? `data-act="addon-new" data-key="${esc(i.name)}"` : `data-item="${esc(i.name)}"`}><span class="grow"><div class="t" style="white-space:normal">${esc(i.name)}</div><div class="s">${esc(i.cat)} · ${esc(unitPhrase(i.unit))}${showInternal() && num(i.eff) ? ` · ${TR("تكلفة")} ${money(i.eff)}` : ''}</div>${itemDetails(i, LANG === 'en')[0] ? `<div class="s" style="white-space:normal;margin-top:2px">${esc(itemDetails(i, LANG === 'en')[0])}</div>` : ''}</span><span class="v">${num(p) ? money(p) : TR('<span class="tag">غير متاح</span>')}</span></button>`;
   })()).join('') || TR('<div class="li"><span class="sub">مفيش صنف بالاسم ده. جرّب كلمة واحدة (مثلاً: شنطة، أكريليك، دور) أو اختار القسم.</span></div>');
 }
 
@@ -1459,6 +1464,90 @@ function setAdd(ok) { const b = $('#calcAdd'); if (b) b.disabled = !ok; }
   return { fixed: true, kind: 'custom', cat: 'شغل خاص', desc: c.cdesc.trim(), descEn: c.cdesc.trim(), qtyText: c.cqty || '1', qtyEn: c.cqty || '1', unit: 'للكمية', price: r.price, cost: r.cost, min: r.min, qty: 1, calc: { ...c } };
 }/*/i18n-skip*/
 
+/* ---------- add-ons: installation or any extra, priced from what it costs you ----------
+   Pick an item from the «إضافات» category or «تركيب», type its cost, pick the supplier, then add it at cost or with
+   the profit % you choose for this job. Items that have a list price can still go at the list price (a normal line). */
+/*i18n-skip*/const ADDON_CAT = 'إضافات', INSTALL = 'تركيب', ADDON_OTHER = '__other';/*/i18n-skip*/
+const ADDON_PCTS = [10, 20, 30, 50];
+const isAddonItem = (i) => i.cat === ADDON_CAT || i.rule === 'Add-on';
+const addonItems = () => D.items.filter(isAddonItem);
+let addon = null;
+function addonDefaults(key) {
+  const it = key && key !== INSTALL && key !== ADDON_OTHER ? E.byName[key] : null;
+  /*i18n-skip*/const unit = it ? it.unit : 'وحدة';/*/i18n-skip*/
+  const cat = key === INSTALL ? INSTALL : ADDON_CAT;
+  const instSup = (D.suppliers || []).find((x) => String(x.cats || '').split(/[،,]/).map((c) => c.trim()).includes(INSTALL));
+  const sup = key === INSTALL ? (instSup ? instSup.name : CRAFT_VENDOR) : defaultSup({ fixed: true, cat });
+  return { key, desc: it ? it.name : key === INSTALL ? INSTALL : '', unit, qty: 1, cost: it && num(it.eff) ? it.eff : '', sup, mode: it && listPrice(it) ? 'list' : 'markup', pct: 20 };
+}
+function listPrice(it) {
+  const m = E.MARKETS.find((x) => x.k === state.draft.market) || E.MARKETS[0];
+  const p = state.draft.ctype === 'Office' && num(it.office) ? it.office : it[m.col];
+  return num(p) ? p : null;
+}
+function addonCalc(a) {
+  const q = Number(a.qty) > 0 ? Number(a.qty) : 0, uc = Number(a.cost) >= 0 ? Number(a.cost) : 0;
+  const cost = Math.round(q * uc * 100) / 100;
+  const it = E.byName[a.key];
+  if (a.mode === 'list' && it) { const r = E.line({ item: a.key, qty: q }, state.draft.market, state.draft.ctype); return { cost, price: num(r.total) ? r.total : 0 }; }
+  const pct = a.mode === 'cost' ? 0 : Math.max(0, Number(a.pct) || 0);
+  const price = pct ? Math.ceil(cost * (1 + pct / 100) / 5) * 5 : cost;
+  return { cost, price, pct };
+}
+function addonLabel(l) {
+  const a = l.addon || {};
+  return TR('إضافة') + ' · ' + (a.mode === 'cost' ? TR('بتكلفتها') : `${TR('ربح')} ${a.pct || 0}%`);
+}
+function addonSheet() {
+  const a = addon;
+  const it = E.byName[a.key];
+  const keys = [INSTALL].concat(addonItems().map((i) => i.name)).concat([ADDON_OTHER]);
+  const lbl = (k) => (k === ADDON_OTHER ? TR('بند تاني') : k === INSTALL ? TR('تركيب') : k);
+  const unitLbl = /*i18n-skip*/a.unit === 'متر' ? TR('م²') : a.unit === 'وحدة' ? TR('وحدة') : unitPhrase(a.unit)/*/i18n-skip*/;
+  const lp = it ? listPrice(it) : null;
+  openSheet(`<div class="sheet-head"><h2>${a.editIndex != null ? TR('تعديل الإضافة') : TR('إضافة للشغلانة')}</h2>${closeBtn}</div>
+  <div class="sheet-body">
+    <div class="field"><span class="lbl">${TR('البند')}</span><div class="chips wrap">${keys.map((k) => `<button class="chip" data-act="ao-key" data-v="${esc(k)}" aria-pressed="${a.key === k}">${esc(lbl(k))}</button>`).join('')}</div></div>
+    <div class="field"><label for="aoDesc">${TR('الوصف اللي يظهر للعميل')}</label><input class="input" id="aoDesc" data-ao="desc" value="${esc(a.desc)}" placeholder="${TR('مثال: تركيب يافطة المدخل')}"></div>
+    <div class="g2">
+      <div class="field"><label for="aoQty">${TR('الكمية')} (${unitLbl})</label><input class="input num" id="aoQty" data-ao="qty" inputmode="decimal" value="${a.qty}"></div>
+      <div class="field"><label for="aoCost">${TR('تكلفتها عليك')} / ${unitLbl}</label><input class="input num" id="aoCost" data-ao="cost" inputmode="decimal" value="${a.cost}" placeholder="0"></div>
+    </div>
+    <div class="field"><span class="lbl">${TR('المورد')}</span>${supSelect('id="aoSup" data-aosup="1"', a.sup)}</div>
+    <div class="field"><span class="lbl">${TR('هتضيفها إزاي')}</span><div class="seg">
+      <button data-act="ao-mode" data-v="cost" aria-pressed="${a.mode === 'cost'}">${TR('بتكلفتها')}</button>
+      <button data-act="ao-mode" data-v="markup" aria-pressed="${a.mode === 'markup'}">${TR('بربح')}</button>
+      ${lp ? `<button data-act="ao-mode" data-v="list" aria-pressed="${a.mode === 'list'}">${TR('سعر القايمة')}</button>` : ''}</div></div>
+    ${a.mode === 'markup' ? `<div class="field"><span class="lbl">${TR('نسبة الربح على التكلفة')}</span><div class="chips wrap" style="align-items:center">${ADDON_PCTS.map((p) => `<button class="chip" data-act="ao-pct" data-v="${p}" aria-pressed="${Number(a.pct) === p}">${p}%</button>`).join('')}
+      <input class="input num" id="aoPct" data-ao="pct" inputmode="decimal" value="${a.pct}" style="width:84px" aria-label="${TR('نسبة تانية')} %"></div></div>` : ''}
+    <div id="aoOut"></div>
+  </div>
+  <div class="sheet-foot"><button class="btn primary" id="aoAdd" data-act="ao-add">${a.editIndex != null ? TR('حدّث البند') : TR('ضيف للعرض')}</button></div>`);
+  updateAddon();
+}
+function updateAddon() {
+  const a = addon, out = $('#aoOut'); if (!out) return;
+  const r = addonCalc(a);
+  const okCost = a.mode === 'list' || Number(a.cost) > 0;
+  const ok = Number(a.qty) > 0 && okCost && String(a.desc).trim();
+  out.innerHTML = `<div class="calc-out"><div class="big"><span>${TR('السعر للعميل')}</span><b>${money(r.price)}</b></div>
+    <div class="calc-grid"><div>${TR('التكلفة')}<b>${money(r.cost)}</b></div><div>${TR('الربح')}<b>${money(r.price - r.cost)}</b></div></div></div>
+    ${a.mode === 'list' ? `<p class="sub" style="margin:0">${TR('بسعر القايمة بيتضاف كصنف عادي بحسبة الشيت.')}</p>` : ''}
+    ${!okCost ? `<div class="check info">${TR('اكتب تكلفتها عليك.')}</div>` : !String(a.desc).trim() ? `<div class="check info">${TR('اكتب وصف البند.')}</div>` : ''}`;
+  const b = $('#aoAdd'); if (b) b.disabled = !ok;
+}
+/*i18n-skip*/function addonToLine() {
+  const a = addon, it = E.byName[a.key];
+  if (a.mode === 'list' && it) return { item: a.key, qty: Number(a.qty) || 1, sup: a.sup, note: a.desc.trim() !== a.key ? a.desc.trim() : '' };
+  const r = addonCalc(a), q = Number(a.qty) || 1;
+  const unitEn = a.unit === 'متر' ? 'm²' : a.unit === 'وحدة' ? (q === 1 ? 'unit' : 'units') : a.unit;
+  const desc = a.desc.trim();
+  const descEn = it && desc === it.name ? (it.en || desc) : desc === INSTALL ? 'Installation' : desc;
+  return { fixed: true, kind: 'addon', cat: a.key === INSTALL ? INSTALL : ADDON_CAT, desc, descEn, qtyText: `${fmt(q)} ${a.unit === 'متر' ? 'م²' : a.unit}`, qtyEn: `${fmt(q)} ${unitEn}`,
+    unit: 'للكمية', price: r.price, cost: r.cost, min: r.cost, qty: 1, sup: a.sup,
+    addon: { key: a.key, desc, unit: a.unit, qty: q, cost: Number(a.cost) || 0, mode: a.mode, pct: a.mode === 'cost' ? 0 : Number(a.pct) || 0 } };
+}/*/i18n-skip*/
+
 let clientQ2 = '';
 function clientSheet() {
   openSheet(`<div class="sheet-head"><h2>${TR("اختار العميل")}</h2>${closeBtn}</div>
@@ -1471,18 +1560,37 @@ function fillClients2() {
   const list = D.clients.filter((c) => c.id !== 'C-001' && (!q || (c.name + ' ' + (c.company || '') + ' ' + (c.mobile || '')).toLowerCase().includes(q))).sort((a, b) => (b.projects || 0) - (a.projects || 0)).slice(0, 50);
   $('#clientList2').innerHTML = list.map((c) => `<button class="li" data-pickclient="${c.id}"><span class="avatar">${esc(initials(c.name))}</span><span class="grow"><div class="t">${esc(c.name)}</div><div class="s">${esc(c.company || '')} · ${esc(CITY_AR[c.city] || '')}</div></span>${c.tier ? `<span class="tag">${TIER_AR[c.tier] || c.tier}</span>` : ''}</button>`).join('') || TR('<div class="li"><span class="sub">مفيش عميل بالاسم ده.</span></div>');
 }
-function newClientSheet(forPick) {
-  openSheet(`<div class="sheet-head"><h2>${TR("عميل جديد")}</h2>${closeBtn}</div>
-  <form class="sheet-body" id="newClientForm" data-pick="${forPick ? 1 : ''}">
-    <div class="field"><label for="ncName">${TR("الاسم")}</label><input class="input" id="ncName" required placeholder="${TR("مثال: أ. محمد علي")}"></div>
-    <div class="field"><label for="ncCo">${TR("الشركة / النشاط")}</label><input class="input" id="ncCo" placeholder="${TR("مثال: محل الأمل")}"></div>
-    <div class="field"><label for="ncMob">${TR("الموبايل (واتساب)")}</label><input class="input num" id="ncMob" inputmode="tel" placeholder="01xxxxxxxxx"></div>
+function newClientSheet(forPick, editId) {
+  const c = editId ? clientById(editId) : null;
+  const opt = (v, l, cur) => `<option value="${esc(v)}" ${v === cur ? 'selected' : ''}>${esc(l)}</option>`;
+  const cities = Object.keys(CITY_AR).map((k) => opt(k, CITY_AR[k], c && c.city)).join('') + (c && c.city && !CITY_AR[c.city] ? opt(c.city, c.city, c.city) : '');
+  const srcs = SOURCES.map((s) => opt(s[0], s[1], c && c.source)).join('') + (c && c.source && !SOURCES.some((s) => s[0] === c.source) ? opt(c.source, c.source, c.source) : '');
+  openSheet(`<div class="sheet-head"><h2>${c ? TR("تعديل بيانات") + ' ' + c.id : TR("عميل جديد")}</h2>${closeBtn}</div>
+  <form class="sheet-body" id="newClientForm" data-pick="${forPick ? 1 : ''}" data-edit="${c ? c.id : ''}">
+    <div class="field"><label for="ncName">${TR("الاسم")}</label><input class="input" id="ncName" required value="${c ? esc(c.name) : ''}" placeholder="${TR("مثال: أ. محمد علي")}"></div>
+    <div class="field"><label for="ncCo">${TR("الشركة / النشاط")}</label><input class="input" id="ncCo" value="${c ? esc(c.company || '') : ''}" placeholder="${TR("مثال: محل الأمل")}"></div>
+    <div class="field"><label for="ncMob">${TR("الموبايل (واتساب)")}</label><input class="input num" id="ncMob" inputmode="tel" value="${c ? esc(c.mobile || '') : ''}" placeholder="01xxxxxxxxx"></div>
     <div class="g2">
-      <div class="field"><label for="ncCity">${TR("المدينة")}</label><select class="input" id="ncCity">${Object.keys(CITY_AR).map((k) => `<option value="${k}">${CITY_AR[k]}</option>`).join('')}</select></div>
-      <div class="field"><label for="ncSrc">${TR("جه منين")}</label><select class="input" id="ncSrc">${SOURCES.map((s) => `<option value="${s[0]}">${s[1]}</option>`).join('')}</select></div>
+      <div class="field"><label for="ncCity">${TR("المدينة")}</label><select class="input" id="ncCity">${cities}</select></div>
+      <div class="field"><label for="ncSrc">${TR("جه منين")}</label><select class="input" id="ncSrc">${srcs}</select></div>
     </div>
-    <button class="btn primary" type="submit">${TR("احفظ العميل")}</button>
+    ${c ? `<div class="field"><label for="ncNotes">${TR("ملاحظات")}</label><input class="input" id="ncNotes" value="${esc(c.notes || '')}"></div>
+    <p class="sub" style="margin:0;line-height:1.7">${TR("التعديل بيتطبق على مشاريعه كمان، وبيوصل ملف الإكسيل في المزامنة الجاية.")}</p>` : ''}
+    <button class="btn primary" type="submit">${c ? TR("احفظ التعديل") : TR("احفظ العميل")}</button>
   </form>`);
+}
+/** A client registered by mistake can go only while it has no work at all (app projects, old jobs, Excel totals). */
+function clientDeletable(c) {
+  return c.id !== 'C-001' && !num(c.projects) && !num(c.total) && !state.projects.some((p) => String(p.client || '').startsWith(c.id + ' ')) && !state.archive.some((a) => a.client === c.id);
+}
+function delClientSheet(id) {
+  const c = clientById(id); if (!c) return;
+  openSheet(`<div class="sheet-head"><h2>${TR("مسح")} ${c.id} ${TR("نهائيًا؟")}</h2>${closeBtn}</div>
+  <div class="sheet-body">
+    <div class="card"><dl class="kv"><dt>${TR("الاسم")}</dt><dd>${esc(c.name)}</dd>${c.company ? `<dt>${TR("الشركة")}</dt><dd>${esc(c.company)}</dd>` : ''}<dt>${TR("الموبايل")}</dt><dd class="num" dir="ltr">${esc(c.mobile || '—')}</dd></dl></div>
+    <p class="sub" style="margin:0;line-height:1.8">${TR("ده للعميل اللي اتسجل غلط ومعليهوش أي شغل: هيتشال من الأبلكيشن، وبياناته في ملف الإكسيل هتتفضى في المزامنة الجاية. نسخة منه بتتحفظ في تاب")} Deleted ${TR("في شيت جوجل.")}</p>
+  </div>
+  <div class="sheet-foot"><div class="btn-row"><button class="btn ghost" data-client="${c.id}">${TR("رجوع")}</button><button class="btn primary" data-act="del-client-ok" data-id="${c.id}">${TR("امسح نهائيًا")}</button></div></div>`);
 }
 
 function projectSheet(id) {
@@ -1554,7 +1662,8 @@ function clientSheetView(id) {
   openSheet(`<div class="sheet-head"><span class="avatar">${esc(initials(c.name))}</span><div class="grow"><h2>${esc(c.name)}</h2><div class="sub">${esc(c.company || '')}</div></div>${closeBtn}</div>
   <div class="sheet-body">
     <div class="card"><dl class="kv"><dt>${TR("الموبايل")}</dt><dd class="num" dir="ltr">${esc(c.mobile || '—')}</dd><dt>${TR("المدينة")}</dt><dd>${esc(CITY_AR[c.city] || c.city || '—')}</dd><dt>${TR("التصنيف")}</dt><dd>${TIER_AR[c.tier] || c.tier || '—'} · ${ACT_AR[c.activity] || c.activity || ''}</dd><dt>${TR("عدد المشاريع")}</dt><dd class="num">${fmt(c.projects)}</dd><dt>${TR("إجمالي التعامل")}</dt><dd class="num">${money(c.total)}</dd><dt>${TR("المتبقي عليه")}</dt><dd class="num">${money(c.remaining)}</dd><dt>${TR("الخطوة الجاية")}</dt><dd>${esc(ACTION_AR[c.action] || c.action || '—')}</dd></dl>
-    ${c.mobile ? `<a class="btn ghost small wa" style="color:#fff" href="${waLink(c.mobile, /*i18n-skip*/'أهلاً يا ' + firstName(c.name) + '، معاك جرافيكوو ستوديو.'/*/i18n-skip*/)}" target="_blank" rel="noopener">${TR("كلّمه واتساب")}</a>` : ''}</div>
+    ${c.mobile ? `<a class="btn ghost small wa" style="color:#fff" href="${waLink(c.mobile, /*i18n-skip*/'أهلاً يا ' + firstName(c.name) + '، معاك جرافيكوو ستوديو.'/*/i18n-skip*/)}" target="_blank" rel="noopener">${TR("كلّمه واتساب")}</a>` : ''}
+    ${c.id !== 'C-001' ? `<div class="row" style="justify-content:center;gap:18px"><button class="link" data-act="edit-client" data-id="${c.id}">${TR("عدّل البيانات")}</button>${!isStaff() && clientDeletable(c) ? `<button class="link danger-link" data-act="del-client" data-id="${c.id}">${TR("امسح العميل")}</button>` : ''}</div>` : ''}</div>
     ${projs.length || oldJobs ? `<button class="btn ghost" data-act="statement" data-client="${c.id}">${TR("فاتورة مجمعة لشغله في فترة")}${oldJobs ? ` (${TR("فيها")} ${oldJobs} ${TR("شغلانة قديمة)")}` : ''}</button>` : ''}${projs.length ? `<section class="block"><h2>${TR("المشاريع")}</h2><div class="list">${projs.map(projRow).join('')}</div></section>` : ''}
   </div>
   <div class="sheet-foot">${last ? `<div class="btn-row"><button class="btn ghost" data-act="repeat" data-id="${last.id}">${TR("كرر آخر أوردر")}</button><button class="btn primary" data-act="quote-for" data-id="${c.id}">${TR("تسعير جديد")}</button></div>` : `<button class="btn primary" data-act="quote-for" data-id="${c.id}">${TR("تسعير جديد للعميل ده")}</button>`}</div>`);
@@ -3073,6 +3182,17 @@ document.addEventListener('click', async (e) => {
       case 'pick-item': return itemSheet();
       case 'pick-package': return packageSheet();
       case 'open-calc': calc = defaultCalc(false); return calcSheet(false);
+      case 'addon-new': addon = { ...addonDefaults(ds.key || INSTALL), editIndex: null }; return addonSheet();
+      case 'edit-addon': { const l = state.draft.lines[+ds.i]; addon = { ...l.addon, desc: l.addon.desc || l.desc, sup: l.sup, editIndex: +ds.i }; return addonSheet(); }
+      case 'ao-key': { const keep = { qty: addon.qty, sup: addon.sup, editIndex: addon.editIndex }; addon = { ...addonDefaults(ds.v), editIndex: keep.editIndex }; if (ds.v === ADDON_OTHER) addon.qty = keep.qty; return addonSheet(); }
+      case 'ao-mode': addon.mode = ds.v; return addonSheet();
+      case 'ao-pct': addon.pct = Number(ds.v); return addonSheet();
+      case 'ao-add': {
+        const line = addonToLine(), at = addon.editIndex;
+        if (at != null) state.draft.lines[at] = line; else state.draft.lines.push(line);
+        addon = null; closeSheet(); render();
+        return toast(at != null ? TR('البند اتحدث.') : TR('اتضاف للعرض.'));
+      }
       case 'edit-calc': calc = { ...state.draft.lines[+ds.i].calc, market: state.draft.market, editIndex: +ds.i }; return calcSheet(false);
       case 'calc-add': {
         const line = calcToLine();
@@ -3174,6 +3294,14 @@ document.addEventListener('click', async (e) => {
       case 'arch-save': return await archSave(ds.id);
       case 'edit-proj': return editProjSheet(ds.id);
       case 'del-proj': return delProjSheet(ds.id);
+      case 'edit-client': return newClientSheet(false, ds.id);
+      case 'del-client': return delClientSheet(ds.id);
+      case 'del-client-ok': {
+        await withBusy(TR('بيمسح...'), () => api('deleteClient', ds.id));
+        D.clients = D.clients.filter((x) => x.id !== ds.id);
+        if (state.draft.client && state.draft.client.id === ds.id) state.draft.client = null;
+        closeSheet(); render(); return toast(ds.id + TR(' اتمسح نهائيًا.'));
+      }
       case 'del-proj-ok': {
         await withBusy(TR('بيمسح...'), () => api('deleteProject', ds.id));
         state.projects = state.projects.filter((x) => x.id !== ds.id);
@@ -3197,6 +3325,10 @@ document.addEventListener('change', async (e) => {
     const i = +t.dataset.supi, f = t.dataset.supf;
     if (t.value === OTHER_SUP) { t.value = state.draft.lines[i][f] || ''; return otherSupSheet({ i, field: f }); }
     state.draft.lines[i][f] = t.value; return saveDraftLocal();
+  }
+  if (t.dataset.aosup && addon) {
+    if (t.value === OTHER_SUP) { t.value = addon.sup || ''; return otherSupSheet({ cb: (n) => { addon.sup = n; addonSheet(); } }); }
+    addon.sup = t.value; return;
   }
   if (t.dataset.vek != null && vEdit) {
     const k = +t.dataset.vek;
@@ -3226,7 +3358,17 @@ document.addEventListener('submit', async (e) => {
   e.preventDefault();
   const v = (id) => $('#' + id).value.trim();
   if (!v('ncName')) return toast(TR('اكتب اسم العميل'));
-  const forPick = !!e.target.dataset.pick;
+  const forPick = !!e.target.dataset.pick, editId = e.target.dataset.edit;
+  if (editId) {
+    try {
+      const c = await withBusy(TR('بيحفظ التعديل...'), () => api('saveClient', { id: editId, name: v('ncName'), company: v('ncCo'), mobile: v('ncMob'), city: $('#ncCity').value, source: $('#ncSrc').value, notes: v('ncNotes') }));
+      D.clients = D.clients.map((x) => (x.id === c.id ? c : x));
+      state.projects.forEach((p) => { if (String(p.client || '').startsWith(c.id + ' ')) { p.client = c.pick; p.clientName = c.name; } });
+      if (state.draft.client && state.draft.client.id === c.id) state.draft.client = c;
+      render(); clientSheetView(c.id); toast(TR('اتحفظ التعديل'));
+    } catch (er) { /* shown */ }
+    return;
+  }
   try {
     const c = await withBusy(TR('بيحفظ العميل...'), () => api('saveClient', { name: v('ncName'), company: v('ncCo'), mobile: v('ncMob'), city: $('#ncCity').value, source: $('#ncSrc').value }));
     D.clients.push(c);
@@ -3250,6 +3392,12 @@ document.addEventListener('input', (e) => {
   if (t.id === 'qDesc') { state.draft.desc = t.value; return saveDraftLocal(); }
   if (t.id === 'walkName') { state.draft.walkName = t.value; return saveDraftLocal(); }
   if (t.id === 'qExtraPct') { const v = parseFloat(t.value); state.draft.extraPct = isFinite(v) ? v / 100 : 0; return updateQuoteNumbers(); }
+  if (t.dataset.ao && addon) {
+    const k = t.dataset.ao;
+    addon[k] = k === 'desc' ? t.value : toLatinDigits(t.value).replace(/,/g, '');
+    if (k === 'pct') document.querySelectorAll('[data-act="ao-pct"]').forEach((b) => b.setAttribute('aria-pressed', Number(b.dataset.v) === Number(addon.pct)));
+    return updateAddon();
+  }
   if (t.dataset.c) {
     const k = t.dataset.c;
     calc[k] = ['cdesc', 'cqty'].includes(k) ? t.value : (t.value === '' ? '' : parseFloat(String(t.value).replace(/,/g, '')));
