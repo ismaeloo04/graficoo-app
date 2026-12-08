@@ -2693,18 +2693,20 @@ function termsFor(doc, kindWanted) {
     ...L, paid: null,
   };
 }/*/i18n-skip*/
-function docFromProject(p, type, supplier, lang) {
+/** renew: a quote sent before goes out again dated today, valid for APP.validDays from today. */
+function docFromProject(p, type, supplier, lang, renew) {
   lang = lang || 'ar';
   const c = clientOfProject(p) || {};
   let L;
   if (p.snap) L = linesFromSnap(p.snap, lang);
   else L = { lines: [{ desc: p.desc, qty: p.notes ? p.notes : '1', price: lang === 'en' ? 'EGP ' + fmt(p.quote) : money(p.quote), total: p.quote, job: '', item: p.desc }], sub: p.quote, disc: 0, discPct: 0, cats: SERVICE_CAT[p.service] ? [SERVICE_CAT[p.service]] : [], total: p.quote, cur: 'EGP' };
   const quote = type === 'quote';
+  const qDate = quote && renew ? TODAY : (p.sentAt || p.date);
   const paidEgp = p.quick ? null : (p.collected || 0);
   const paid = p.quick ? L.total : L.cur === 'USD' ? Math.round((paidEgp / S.usd) * 100) / 100 : paidEgp;
   return {
     type, lang, supplier, pid: p.id, no: quote ? (p.quoteNo || 'Q-' + p.id.replace('P-', '')) : type === 'invoice' ? (p.invoiceNo || '#—') : 'J-' + p.id.replace('P-', ''),
-    date: quote ? (p.sentAt || p.date) : TODAY, until: quote ? addDays(p.sentAt || p.date, APP.validDays) : type === 'invoice' ? addDays(TODAY, APP.dueDays) : p.delivery,
+    date: quote ? qDate : TODAY, until: quote ? addDays(qDate, APP.validDays) : type === 'invoice' ? addDays(TODAY, APP.dueDays) : p.delivery,
     client: { name: p.clientName || c.name || '—', company: c.id === 'C-001' ? '—' : (c.company || '—'), city: (lang === 'en' ? CITY_EN : CITY_AR)[c.city] || '—', mobile: c.mobile },
     ...L, paid: quote ? null : paid,
   };
@@ -2909,7 +2911,17 @@ function currentDoc() {
   if (s.from === 'statement') return docFromStatement(s.client, s.fromD, s.toD);
   if (s.from === 'supstatement') return docFromSupplier(s.supplier, s.fromD, s.toD);
   const p = state.projects.find((x) => x.id === s.id);
-  return docFromProject(p, s.type, s.supplier, s.lang);
+  return docFromProject(p, s.type, s.supplier, s.lang, s.renew);
+}
+/** A quote that already went out: when it was sent, whether it expired, and the choice to renew it from today. */
+function renewRowHTML(src) {
+  if (src.from !== 'project' || src.type !== 'quote') return '';
+  const p = state.projects.find((x) => x.id === src.id);
+  if (!p || !p.sentAt) return '';
+  const old = addDays(p.sentAt, APP.validDays), expired = old < TODAY;
+  return `<div class="card" style="gap:8px"><div class="row"><span class="lbl grow">${TR("العرض اتبعت يوم")} ${uiDate(p.sentAt)}</span><span class="tag ${expired ? 'warn' : ''}">${expired ? TR('الصلاحية خلصت') : TR('صالح لحد') + ' ' + uiDate(old)}</span></div>
+    <div class="seg"><button data-renew="0" aria-pressed="${!src.renew}">${TR("نفس التاريخ القديم")}</button><button data-renew="1" aria-pressed="${!!src.renew}">${TR("جدّد من النهارده")}</button></div>
+    ${src.renew ? `<p class="sub" style="margin:0">${TR("العرض هيتبعت بتاريخ النهارده وصالح لحد")} ${uiDate(addDays(TODAY, APP.validDays))}${TR("، والمتابعة هتتحسب من النهارده.")}</p>` : ''}</div>`;
 }
 async function openDoc(src) {
   docState = src;
@@ -2917,11 +2929,16 @@ async function openDoc(src) {
     const p = state.projects.find((x) => x.id === src.id);
     if (!p.invoiceNo) await withBusy(TR('بيطلّع رقم الفاتورة...'), () => saveP(p, { invoiceNo: true, log: TR('اتعملت فاتورة') }));
   }
+  if (src.from === 'project' && src.type === 'quote' && src.renew === undefined) {
+    const p = state.projects.find((x) => x.id === src.id);
+    src.renew = !!(p && p.sentAt && addDays(p.sentAt, APP.validDays) < TODAY); // expired → renew by default
+  }
   const doc = currentDoc();
   const inv = doc.type === 'invoice';
   openSheet(`<div class="sheet-head"><div class="grow"><div class="eyebrow" style="color:#9a9a9e">${inv ? TR('فاتورة') : TR('عرض سعر')} · <span class="num">${esc(doc.no)}</span></div><h2 style="color:#fff;margin-top:2px">${esc(doc.client.name)}</h2></div>${closeBtn}</div>
   <div class="sheet-body">
     <div class="row"><span class="lbl grow">${TR("لغة المستند")}${doc.cur === 'USD' ? TR(' · بالدولار') : ''}</span><div class="seg" style="width:170px"><button data-lang="ar" aria-pressed="${doc.lang !== 'en'}">${TR("عربي")}</button><button data-lang="en" aria-pressed="${doc.lang === 'en'}">English</button></div></div>
+    ${renewRowHTML(src)}
     <div id="docPreview">${paperHTML(doc)}</div>
     ${src.from === 'draft' ? TR('<p class="sub" style="margin:0">دي معاينة. الرقم بيتحدد لما تحفظ العرض.</p>') : ''}
   </div>
@@ -3007,10 +3024,12 @@ async function sendDoc() {
         ? `Hello ${firstName(doc.client.name)},\nPlease find your ${doc.type === 'invoice' ? 'invoice' : 'quotation'} ${doc.no} from ${STUDIO.nameEn}:\n${up.url}`
         : `أهلاً يا ${firstName(doc.client.name)}،\nده ${kindAr} ${doc.no} من ${STUDIO.name}:\n${up.url}\n${doc.type === 'quote' ? `العرض ساري لحد ${arDate(doc.until)}.` : ''}${doc.type === 'invoice' && doc.total - (doc.paid || 0) > 0.5 ? `للدفع (إنستاباي، فودافون كاش، اتصالات كاش أو بنك):\n${PAY_URL}` : ''}`;/*/i18n-skip*/
     }
-/*i18n-skip*/    const log = { quote: `اتبعت عرض السعر ${doc.no}`, invoice: `اتبعتت الفاتورة ${doc.no}`, job: `اتبعت أمر الشغل لـ ${s.supplier}` }[doc.type];/*/i18n-skip*/
+    const renewed = doc.type === 'quote' && p && p.sentAt && s.renew;
+/*i18n-skip*/    const log = renewed ? `اتبعت عرض السعر ${doc.no} تاني بصلاحية جديدة لحد ${arDate(doc.until)}` : { quote: `اتبعت عرض السعر ${doc.no}`, invoice: `اتبعتت الفاتورة ${doc.no}`, job: `اتبعت أمر الشغل لـ ${s.supplier}` }[doc.type];/*/i18n-skip*/
     if (p) {
       const upd = { ...p };
       if (doc.type === 'quote' && !p.sentAt) upd.sentAt = TODAY;
+      if (renewed) { upd.sentAt = TODAY; upd.lastFollow = ''; }
       await saveP(upd, { log }).catch(() => {});
     }
     openSheet(`<div class="sheet-head"><h2>${TR(kindAr)} ${TR("جاهز")}</h2>${closeBtn}</div>
@@ -3133,7 +3152,7 @@ function repeatOrder(id, edit) {
 }
 
 document.addEventListener('click', async (e) => {
-  const t = e.target.closest('[data-nav],[data-go],[data-act],[data-proj],[data-client],[data-pf],[data-market],[data-ctype],[data-item],[data-icat],[data-pickclient],[data-pkg],[data-ctab],[data-paper],[data-sides],[data-lam],[data-cmarket],[data-lang],[data-sup]');
+  const t = e.target.closest('[data-nav],[data-go],[data-act],[data-proj],[data-client],[data-pf],[data-market],[data-ctype],[data-item],[data-icat],[data-pickclient],[data-pkg],[data-ctab],[data-paper],[data-sides],[data-lam],[data-cmarket],[data-lang],[data-renew],[data-sup]');
   if (!t || !D) return;
   const ds = t.dataset;
   if (ds.act === 'close-bg') { if (e.target === t) closeSheet(); return; }
@@ -3167,6 +3186,7 @@ document.addEventListener('click', async (e) => {
   if (ds.sides) { calc.sides = +ds.sides; document.querySelectorAll('[data-sides]').forEach((b) => b.setAttribute('aria-pressed', +b.dataset.sides === calc.sides)); return updateCalc(); }
   if (ds.lam) { calc.lam = ds.lam === '1'; document.querySelectorAll('[data-lam]').forEach((b) => b.setAttribute('aria-pressed', (b.dataset.lam === '1') === calc.lam)); return updateCalc(); }
   if (ds.lang) { docState.lang = ds.lang; return openDoc(docState); }
+  if (ds.renew) { docState.renew = ds.renew === '1'; return openDoc(docState); }
   if (ds.sup) return jobSheet(ds.id, ds.sup);
   if (ds.pickclient) {
     const c = clientById(ds.pickclient);
