@@ -5,9 +5,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#141414">
-<link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" type="image/png" href="icons/v2-any-192.png">
-<link rel="apple-touch-icon" href="icons/v2-apple-180.png">
+<link rel="manifest" id="appManifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" id="appIcon" href="icons/v2-any-192.png">
+<link rel="apple-touch-icon" id="appTouch" href="icons/v2-apple-180.png">
+<script>(function(){try{var k=localStorage.getItem('graficoo_appIcon');if(/^(red|white|black|sunset|ember)$/.test(k||'')){document.getElementById('appManifest').href='manifest-'+k+'.webmanifest';document.getElementById('appIcon').href='icons/v4/'+k+'-any-192.png';document.getElementById('appTouch').href='icons/v4/'+k+'-apple-180.png';}}catch(e){}})();</script>
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Graficoo">
@@ -455,6 +456,12 @@ select.input { appearance: auto; }
   .toast { bottom: 28px; left: calc(50% - 48px); }
 }
 @media (min-width: 1024px) and (max-width: 1180px) { .list.cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* app icon picker (Settings) */
+.icon-pick { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.icon-opt { display: grid; justify-items: center; gap: 6px; padding: 10px 6px; border-radius: 14px; border: 1.5px solid var(--line); background: transparent; color: inherit; font: inherit; font-size: 12px; cursor: pointer; }
+.icon-opt img { width: 56px; height: 56px; border-radius: 14px; box-shadow: 0 1px 3px rgba(0,0,0,.25); }
+.icon-opt[aria-pressed="true"] { border-color: var(--red); font-weight: 700; }
+@media (min-width: 700px) { .icon-pick { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
 </style>
 </head>
 <body>
@@ -812,6 +819,16 @@ function applyTheme() {
   const meta = document.querySelector('meta[name="theme-color"]'); if (meta) meta.content = dk ? '#000000' : '#FFFFFF';
   store.set('mode', dk ? 'dark' : 'light');
 }
+/* app icon (Settings): same Graficoo mark, different colours. Saved per phone; the page head
+   (build_app.py) points the manifest at manifest-<key>.webmanifest before the browser reads it. */
+const APP_ICONS = [['classic', 'الأصلي'], ['red', 'أحمر'], ['white', 'أبيض'], ['black', 'أسود'], ['sunset', 'متدرّج'], ['ember', 'أحمر وأسود']];
+function applyAppIcon() {
+  const k = store.get('appIcon') || 'classic', classic = k === 'classic';
+  const set = (id, v) => { const el = document.getElementById(id); if (el) el.href = v; };
+  set('appManifest', classic ? 'manifest.webmanifest' : `manifest-${k}.webmanifest`);
+  set('appIcon', classic ? 'icons/v2-any-192.png' : `icons/v4/${k}-any-192.png`);
+  set('appTouch', classic ? 'icons/v2-apple-180.png' : `icons/v4/${k}-apple-180.png`);
+}
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
 let D = null, E = null, S = null, STUDIO = null, APP = null, TODAY = null, ME = null;
 const CDN = { h2c: 'https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js', pdf: 'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js' };
@@ -1147,6 +1164,9 @@ function viewMore() {
   return `<h1>${TR("الإعدادات")}</h1>
   <section class="block"><div class="sec-head"><h2>${TR("الشكل")}</h2></div>
   <div class="chips">${[['auto', TR('تلقائي')], ['light', TR('فاتح')], ['dark', TR('غامق')]].map(([v, l]) => `<button class="chip" data-act="theme" data-v="${v}" aria-pressed="${th === v}">${l}</button>`).join('')}</div></section>
+  <section class="block"><div class="sec-head"><h2>${TR("أيقونة الأبلكيشن")}</h2></div>
+  <div class="icon-pick">${APP_ICONS.map(([v, l]) => `<button class="icon-opt" data-act="app-icon" data-v="${v}" aria-pressed="${(store.get('appIcon') || 'classic') === v}"><img src="icons/v4/${v}-maskable-192.png" alt="" loading="lazy"><span>${TR(l)}</span></button>`).join('')}</div>
+  <p class="sub" style="margin:0;line-height:1.7">${TR("الاختيار بيتحفظ على الموبايل ده بس. الأيقونة اللي على الشاشة الرئيسية بتتغير لما كروم يحدّث الأبلكيشن، وده ممكن ياخد يوم وساعات كروم بيسألك توافق. لو عاوزها تتغير على طول: شيل الأبلكيشن من الشاشة الرئيسية، وافتح اللينك من كروم وضيفه تاني.")}</p></section>
   <section class="block"><div class="sec-head"><h2>${TR("اللغة")}</h2></div>
   <div class="chips">${[['ar', TR('العربية')], ['en', 'English']].map(([v, l]) => `<button class="chip" data-act="lang" data-v="${v}" aria-pressed="${LANG === v}">${l}</button>`).join('')}</div>
   <p class="sub" style="margin:0;line-height:1.7">${TR("بيتغير كلام الأبلكيشن بس. عروض الأسعار والفواتير ورسايل العملاء ليها لغتها، وبياناتك بتفضل زي ما هي.")}</p></section>
@@ -3334,6 +3354,7 @@ document.addEventListener('click', async (e) => {
       case 'morning-preview': return morningSheet();
       case 'refresh': return await withBusy(TR('بيحدّث...'), () => refresh(false));
       case 'theme': store.set('theme', ds.v); applyTheme(); return render();
+      case 'app-icon': store.set('appIcon', ds.v === 'classic' ? null : ds.v); applyAppIcon(); toast(TR('اتغيرت أيقونة الأبلكيشن')); return render();
       case 'lang': if (ds.v !== LANG) { store.set('lang', ds.v); location.reload(); } return;
       case 'logout': api('logout').catch(() => {}); return logoutLocal();
     }
